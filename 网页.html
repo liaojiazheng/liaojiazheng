@@ -1,0 +1,93 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta http-equiv="Content-Style-Type" content="text/css">
+  <title></title>
+  <meta name="Generator" content="Cocoa HTML Writer">
+  <meta name="CocoaVersion" content="2685.3">
+  <style type="text/css">
+    p.p1 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica}
+    p.p2 {margin: 0.0px 0.0px 0.0px 0.0px; font: 12.0px Helvetica; min-height: 14.0px}
+  </style>
+</head>
+<body>
+<p class="p1">import streamlit as st</p>
+<p class="p1">import cv2</p>
+<p class="p1">import numpy as np</p>
+<p class="p1">from PIL import Image</p>
+<p class="p1">import io</p>
+<p class="p2"><br></p>
+<p class="p1"># --- 核心算法：色彩传递 (Reinhard 算法) ---</p>
+<p class="p1"># 公式：Output = (Target - Mean_Tar) * (Std_Src / Std_Tar) + Mean_Src</p>
+<p class="p1">def color_transfer(source, target):</p>
+<p class="p1"><span class="Apple-converted-space">    </span>source = cv2.cvtColor(source, cv2.COLOR_BGR2LAB).astype("float32")</p>
+<p class="p1"><span class="Apple-converted-space">    </span>target = cv2.cvtColor(target, cv2.COLOR_BGR2LAB).astype("float32")</p>
+<p class="p1"><span class="Apple-converted-space">    </span>(l_m_s, l_s_s, a_m_s, a_s_s, b_m_s, b_s_s) = cv2.meanStdDev(source)</p>
+<p class="p1"><span class="Apple-converted-space">    </span>(l_m_t, l_s_t, a_m_t, a_s_t, b_m_t, b_s_t) = cv2.meanStdDev(target)</p>
+<p class="p1"><span class="Apple-converted-space">    </span>(l, a, b) = cv2.split(target)</p>
+<p class="p1"><span class="Apple-converted-space">    </span>l = (l - l_m_t[0][0]) * (l_s_s[0][0] / (l_s_t[0][0] + 1e-5)) + l_m_s[0][0]</p>
+<p class="p1"><span class="Apple-converted-space">    </span>a = (a - a_m_t[0][0]) * (a_s_s[0][0] / (a_s_t[0][0] + 1e-5)) + a_m_s[0][0]</p>
+<p class="p1"><span class="Apple-converted-space">    </span>b = (b - b_m_t[0][0]) * (b_s_s[0][0] / (b_s_t[0][0] + 1e-5)) + b_m_s[0][0]</p>
+<p class="p1"><span class="Apple-converted-space">    </span>transfer = cv2.merge([np.clip(l,0,255), np.clip(a,0,255), np.clip(b,0,255)])</p>
+<p class="p1"><span class="Apple-converted-space">    </span>return cv2.cvtColor(transfer.astype("uint8"), cv2.COLOR_LAB2BGR)</p>
+<p class="p2"><br></p>
+<p class="p1"># --- 核心算法：图像增强 ---</p>
+<p class="p1">def apply_effects(img, smooth, grain, bars):</p>
+<p class="p1"><span class="Apple-converted-space">    </span># 磨皮</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if smooth &gt; 0:</p>
+<p class="p1"><span class="Apple-converted-space">        </span>d, s = int(smooth * 5), smooth * 10</p>
+<p class="p1"><span class="Apple-converted-space">        </span>img = cv2.bilateralFilter(img, d, s, s)</p>
+<p class="p1"><span class="Apple-converted-space">    </span># 颗粒</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if grain &gt; 0:</p>
+<p class="p1"><span class="Apple-converted-space">        </span>noise = np.random.normal(0, grain, img.shape)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>img = np.clip(img.astype("float32") + noise, 0, 255).astype("uint8")</p>
+<p class="p1"><span class="Apple-converted-space">    </span># 黑边</p>
+<p class="p1"><span class="Apple-converted-space">    </span>if bars &gt; 0:</p>
+<p class="p1"><span class="Apple-converted-space">        </span>h, w = img.shape[:2]</p>
+<p class="p1"><span class="Apple-converted-space">        </span>t = int(h * bars)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>cv2.rectangle(img, (0,0), (w,t), (0,0,0), -1)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>cv2.rectangle(img, (0,h-t), (w,h), (0,0,0), -1)</p>
+<p class="p1"><span class="Apple-converted-space">    </span>return img</p>
+<p class="p2"><br></p>
+<p class="p1"># --- Streamlit UI 布局 ---</p>
+<p class="p1">st.set_page_config(page_title="AI 电影感调色软件", layout="centered")</p>
+<p class="p1">st.title("🎨 AI 电影感调色软件")</p>
+<p class="p2"><br></p>
+<p class="p1"># 侧边栏控制</p>
+<p class="p1">st.sidebar.header("参数调节")</p>
+<p class="p1">intensity = st.sidebar.slider("调色强度", 0.0, 1.0, 0.8)</p>
+<p class="p1">smooth_val = st.sidebar.slider("磨皮强度", 0, 10, 0)</p>
+<p class="p1">grain_val = st.sidebar.slider("颗粒感", 0, 50, 15)</p>
+<p class="p1">bar_val = st.sidebar.slider("电影黑边", 0.0, 0.15, 0.0)</p>
+<p class="p2"><br></p>
+<p class="p1"># 上传区</p>
+<p class="p1">file_ref = st.file_uploader("1. 上传【参考图】", type=['jpg','png','jpeg'])</p>
+<p class="p1">file_tar = st.file_uploader("2. 上传【你的照片】", type=['jpg','png','jpeg'])</p>
+<p class="p2"><br></p>
+<p class="p1">if file_ref and file_tar:</p>
+<p class="p1"><span class="Apple-converted-space">    </span>ref_img = Image.open(file_ref).convert("RGB")</p>
+<p class="p1"><span class="Apple-converted-space">    </span>tar_img = Image.open(file_tar).convert("RGB")</p>
+<p class="p2"><span class="Apple-converted-space">    </span></p>
+<p class="p1"><span class="Apple-converted-space">    </span># 开始处理</p>
+<p class="p1"><span class="Apple-converted-space">    </span>with st.spinner('正在处理...'):</p>
+<p class="p1"><span class="Apple-converted-space">        </span>ref_cv = cv2.cvtColor(np.array(ref_img), cv2.COLOR_RGB2BGR)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>tar_cv = cv2.cvtColor(np.array(tar_img), cv2.COLOR_RGB2BGR)</p>
+<p class="p2"><span class="Apple-converted-space">        </span></p>
+<p class="p1"><span class="Apple-converted-space">        </span># 调色 &amp; 混合</p>
+<p class="p1"><span class="Apple-converted-space">        </span>colored = color_transfer(ref_cv, tar_cv)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>blended = cv2.addWeighted(colored, intensity, tar_cv, 1-intensity, 0)</p>
+<p class="p2"><span class="Apple-converted-space">        </span></p>
+<p class="p1"><span class="Apple-converted-space">        </span># 后期效果</p>
+<p class="p1"><span class="Apple-converted-space">        </span>final_cv = apply_effects(blended, smooth_val, grain_val, bar_val)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>final_img = Image.fromarray(cv2.cvtColor(final_cv, cv2.COLOR_BGR2RGB))</p>
+<p class="p2"><span class="Apple-converted-space">        </span></p>
+<p class="p1"><span class="Apple-converted-space">        </span># 展示结果</p>
+<p class="p1"><span class="Apple-converted-space">        </span>st.image(final_img, caption="处理后的效果", use_container_width=True)</p>
+<p class="p2"><span class="Apple-converted-space">        </span></p>
+<p class="p1"><span class="Apple-converted-space">        </span># 下载</p>
+<p class="p1"><span class="Apple-converted-space">        </span>buf = io.BytesIO()</p>
+<p class="p1"><span class="Apple-converted-space">        </span>final_img.save(buf, format="JPEG", quality=95)</p>
+<p class="p1"><span class="Apple-converted-space">        </span>st.download_button("📥 下载作品", buf.getvalue(), "output.jpg", "image/jpeg")</p>
+</body>
+</html>
